@@ -148,6 +148,27 @@ type Configuration struct {
 
 type ConfigurationOption func(c *Configuration)
 
+// clientOnlyCopy returns a separate Configuration for a client-only action run.
+// Client-only mode (e.g. `helm template`) swaps in an in-memory Kubernetes
+// client, capabilities and release storage; performing those swaps on the copy
+// keeps the caller's Configuration unchanged so other actions sharing it keep
+// their original dependencies. The mutex is not shared because the copy is
+// private to a single action, and the logger is re-created on top of the same
+// handler rather than copying the underlying atomic.
+func (cfg *Configuration) clientOnlyCopy() *Configuration {
+	cfgCopy := &Configuration{
+		RESTClientGetter:    cfg.RESTClientGetter,
+		Releases:            cfg.Releases,
+		KubeClient:          cfg.KubeClient,
+		RegistryClient:      cfg.RegistryClient,
+		Capabilities:        cfg.Capabilities,
+		CustomTemplateFuncs: cfg.CustomTemplateFuncs,
+		HookOutputFunc:      cfg.HookOutputFunc,
+	}
+	cfgCopy.SetLogger(cfg.Logger().Handler())
+	return cfgCopy
+}
+
 // Override the default logging handler
 // If unspecified, the default logger will be used
 func ConfigurationSetLogger(h slog.Handler) ConfigurationOption {

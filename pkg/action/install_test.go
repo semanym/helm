@@ -447,6 +447,40 @@ func TestInstallRelease_DryRunClient(t *testing.T) {
 	}
 }
 
+func TestInstallRelease_DryRunClientKeepsSharedConfigurationUntouched(t *testing.T) {
+	cfg := actionConfigFixture(t)
+	originalKubeClient := cfg.KubeClient
+	originalReleases := cfg.Releases
+	originalCapabilities := cfg.Capabilities
+
+	// A client-only install (e.g. `helm template`) swaps in in-memory mocks. It
+	// must do so on a private configuration copy instead of mutating the
+	// Configuration shared with other actions. See #11463.
+	clientOnly := installActionWithConfig(cfg)
+	clientOnly.ReleaseName = "client-only-release"
+	clientOnly.DryRunStrategy = DryRunClient
+	_, err := clientOnly.Run(buildChart(withSampleTemplates()), map[string]any{})
+	require.NoError(t, err)
+
+	assert.Same(t, originalKubeClient, cfg.KubeClient)
+	assert.Same(t, originalReleases, cfg.Releases)
+	assert.Same(t, originalCapabilities, cfg.Capabilities)
+	assert.NotSame(t, cfg.KubeClient, clientOnly.cfg.KubeClient)
+
+	// A subsequent install sharing the same Configuration keeps using the
+	// original Kubernetes client and persists into the original release store.
+	serverInstall := installActionWithConfig(cfg)
+	serverInstall.ReleaseName = "server-install"
+	resi, err := serverInstall.RunWithContext(t.Context(), buildChart(withSampleTemplates()), map[string]any{})
+	require.NoError(t, err)
+	res, err := releaserToV1Release(resi)
+	require.NoError(t, err)
+
+	stored, err := originalReleases.Get(res.Name, res.Version)
+	require.NoError(t, err)
+	assert.NotNil(t, stored)
+}
+
 func TestInstallRelease_DryRunHiddenSecret(t *testing.T) {
 	is := assert.New(t)
 	req := require.New(t)

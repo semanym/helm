@@ -339,6 +339,10 @@ func (i *Install) RunWithContext(ctx context.Context, ch ci.Charter, vals map[st
 	if !interactWithServer(i.DryRunStrategy) {
 		// Add mock objects in here so it doesn't use Kube API server
 		// NOTE(bacongobbler): used for `helm template`
+		// The mocks replace shared dependencies, so run them against a private
+		// configuration copy instead of mutating the Configuration the caller
+		// may share with other actions. See #11463.
+		i.cfg = i.cfg.clientOnlyCopy()
 		i.cfg.Capabilities = common.DefaultCapabilities.Copy()
 		if i.KubeVersion != nil {
 			i.cfg.Capabilities.KubeVersion = *i.KubeVersion
