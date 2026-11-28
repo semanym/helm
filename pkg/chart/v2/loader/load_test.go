@@ -97,17 +97,38 @@ func TestLoadDirWithBrokenSymlink(t *testing.T) {
 
 	tests := []struct {
 		name            string
+		linkPath        string
 		helmignore      string
 		expectLoadError bool
 	}{
 		{
-			name:            "broken symlink matched by .helmignore is skipped",
+			name:            "broken symlink matched by a path rule is skipped",
+			linkPath:        "templates/broken",
 			helmignore:      "templates/broken\n",
 			expectLoadError: false,
 		},
 		{
+			name:            "broken symlink matched by a filename-only rule is skipped",
+			linkPath:        "templates/broken",
+			helmignore:      "broken\n",
+			expectLoadError: false,
+		},
+		{
+			name:            "broken symlink at the chart root matched by a rule is skipped",
+			linkPath:        "broken",
+			helmignore:      "broken\n",
+			expectLoadError: false,
+		},
+		{
 			name:            "broken symlink not matched by .helmignore still errors",
+			linkPath:        "templates/broken",
 			helmignore:      "",
+			expectLoadError: true,
+		},
+		{
+			name:            "a rule for a different path does not suppress the error",
+			linkPath:        "templates/broken",
+			helmignore:      "templates/other\n",
 			expectLoadError: true,
 		},
 	}
@@ -120,7 +141,8 @@ func TestLoadDirWithBrokenSymlink(t *testing.T) {
 			require.NoError(t, os.MkdirAll(filepath.Join(tmpDir, "templates"), 0o755))
 			require.NoError(t, os.WriteFile(filepath.Join(tmpDir, "templates", "config.yaml"), []byte("config: {}\n"), 0o644))
 			require.NoError(t, os.WriteFile(filepath.Join(tmpDir, ".helmignore"), []byte(tt.helmignore), 0o644))
-			require.NoError(t, os.Symlink("nonexistent", filepath.Join(tmpDir, "templates", "broken")))
+			require.NoError(t, os.MkdirAll(filepath.Dir(filepath.Join(tmpDir, tt.linkPath)), 0o755))
+			require.NoError(t, os.Symlink("nonexistent", filepath.Join(tmpDir, tt.linkPath)))
 
 			l, err := Loader(tmpDir)
 			require.NoError(t, err)

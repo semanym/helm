@@ -178,3 +178,22 @@ func TestWalkBrokenSymlinkErrorPreserved(t *testing.T) {
 	require.Error(t, err)
 	assert.ErrorContains(t, err, "error evaluating symlink")
 }
+
+func TestWalkBrokenSymlinkSkipDir(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("symlink tests require unix")
+	}
+	root := t.TempDir()
+	link := filepath.Join(root, "broken")
+	require.NoError(t, os.Symlink("nonexistent-target", link))
+
+	// A walkFn that maps the broken symlink's error to SkipDir must not make
+	// Walk fail, matching filepath.Walk's SkipDir contract.
+	err := Walk(root, func(_ string, _ os.FileInfo, walkErr error) error {
+		if walkErr != nil {
+			return filepath.SkipDir
+		}
+		return nil
+	})
+	require.NoError(t, err)
+}
