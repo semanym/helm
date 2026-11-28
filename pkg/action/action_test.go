@@ -22,8 +22,10 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"reflect"
 	"strings"
 	"testing"
+	"text/template"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -305,6 +307,44 @@ func namedReleaseStub(name string, status rcommon.Status) *release.Release {
 			},
 		},
 	}
+}
+
+func TestConfiguration_ClientOnlyCopy(t *testing.T) {
+	t.Parallel()
+	original := actionConfigFixture(t)
+	hookOutput := func(_, _, _ string) io.Writer { return io.Discard }
+	templateFuncs := template.FuncMap{"customFunc": func() string { return "x" }}
+	original.HookOutputFunc = hookOutput
+	original.CustomTemplateFuncs = templateFuncs
+	original.SetLogger(slog.Default().Handler())
+
+	cp := original.clientOnlyCopy()
+	require.NotSame(t, original, cp)
+
+	// Pointer-typed dependencies keep the same instance.
+	assert.Same(t, original.Releases, cp.Releases)
+	assert.Same(t, original.RegistryClient, cp.RegistryClient)
+	assert.Same(t, original.Capabilities, cp.Capabilities)
+
+	// Interface, map and func fields have no pointer identity, so compare the
+	// underlying runtime pointer to prove the copy shares rather than rebuilds.
+	if original.RESTClientGetter == nil {
+		assert.Nil(t, cp.RESTClientGetter)
+	} else {
+		assert.Equal(t, reflect.ValueOf(original.RESTClientGetter).Pointer(), reflect.ValueOf(cp.RESTClientGetter).Pointer())
+	}
+	assert.Equal(t, reflect.ValueOf(original.KubeClient).Pointer(), reflect.ValueOf(cp.KubeClient).Pointer())
+	assert.Equal(t, reflect.ValueOf(original.CustomTemplateFuncs).Pointer(), reflect.ValueOf(cp.CustomTemplateFuncs).Pointer())
+	require.NotNil(t, cp.HookOutputFunc)
+	assert.Equal(t, io.Discard, cp.HookOutputFunc("", "", ""))
+	assert.Equal(t, original.Logger().Handler(), cp.Logger().Handler())
+
+	// Replacing dependencies on the copy must not leak back into the original.
+	cp.KubeClient = &kubefake.PrintingKubeClient{Out: io.Discard}
+	cp.Releases = storage.Init(driver.NewMemory())
+	assert.NotEqual(t, reflect.ValueOf(original.KubeClient).Pointer(), reflect.ValueOf(cp.KubeClient).Pointer())
+	assert.NotSame(t, original.Releases, cp.Releases)
+	assert.NotNil(t, original.Releases)
 }
 
 func TestConfiguration_Init(t *testing.T) {
