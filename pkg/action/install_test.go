@@ -481,6 +481,24 @@ func TestInstallRelease_DryRunClientKeepsSharedConfigurationUntouched(t *testing
 	assert.NotNil(t, stored)
 }
 
+func TestInstallRelease_DryRunServerKeepsSharedConfiguration(t *testing.T) {
+	cfg := actionConfigFixture(t)
+	originalKubeClient := cfg.KubeClient
+	originalReleases := cfg.Releases
+
+	// Server-side dry run still interacts with the cluster, so it must not
+	// take the client-only copy path or swap in the in-memory mocks.
+	serverDryRun := installActionWithConfig(cfg)
+	serverDryRun.ReleaseName = "server-dry-run"
+	serverDryRun.DryRunStrategy = DryRunServer
+	_, err := serverDryRun.Run(buildChart(withSampleTemplates()), map[string]any{})
+	require.NoError(t, err)
+
+	assert.Same(t, originalKubeClient, cfg.KubeClient)
+	assert.Same(t, originalReleases, cfg.Releases)
+	assert.Same(t, originalKubeClient, serverDryRun.cfg.KubeClient)
+}
+
 func TestInstallRelease_DryRunHiddenSecret(t *testing.T) {
 	is := assert.New(t)
 	req := require.New(t)
