@@ -21,6 +21,7 @@ limitations under the License.
 package sympath
 
 import (
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -196,4 +197,24 @@ func TestWalkBrokenSymlinkSkipDir(t *testing.T) {
 		return nil
 	})
 	require.NoError(t, err)
+}
+
+func TestWalkSymlinkLoopErrorPreserved(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("symlink tests require unix")
+	}
+	root := t.TempDir()
+	// A pair of symlinks pointing at each other forms a loop. EvalSymlinks
+	// fails with a "too many links" error rather than a not-exist error, so it
+	// must be surfaced and never confused with a broken symlink that callers
+	// might choose to ignore.
+	require.NoError(t, os.Symlink("a", filepath.Join(root, "b")))
+	require.NoError(t, os.Symlink("b", filepath.Join(root, "a")))
+
+	err := Walk(root, func(_ string, _ os.FileInfo, walkErr error) error {
+		return walkErr
+	})
+	require.Error(t, err)
+	require.ErrorContains(t, err, "error evaluating symlink")
+	assert.NotErrorIs(t, err, fs.ErrNotExist)
 }
