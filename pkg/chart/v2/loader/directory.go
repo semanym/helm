@@ -18,7 +18,9 @@ package loader
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -82,6 +84,13 @@ func loadDir(dir string, budget int64) (*chart.Chart, error) {
 		n = filepath.ToSlash(n)
 
 		if err != nil {
+			// A broken symlink is reported through walkFn with its Lstat
+			// FileInfo still available. If .helmignore matches it, honor the
+			// ignore rule instead of failing the load; any other error keeps
+			// the existing behavior.
+			if fi != nil && errors.Is(err, fs.ErrNotExist) && rules.Ignore(n, fi) {
+				return nil
+			}
 			return err
 		}
 		if fi.IsDir() {

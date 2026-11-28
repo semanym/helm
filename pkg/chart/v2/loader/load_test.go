@@ -90,6 +90,51 @@ func TestLoadDirWithSymlink(t *testing.T) {
 	verifyDependenciesLock(t, c)
 }
 
+func TestLoadDirWithBrokenSymlink(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("symlink tests require unix")
+	}
+
+	tests := []struct {
+		name            string
+		helmignore      string
+		expectLoadError bool
+	}{
+		{
+			name:            "broken symlink matched by .helmignore is skipped",
+			helmignore:      "templates/broken\n",
+			expectLoadError: false,
+		},
+		{
+			name:            "broken symlink not matched by .helmignore still errors",
+			helmignore:      "",
+			expectLoadError: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tmpDir := t.TempDir()
+			require.NoError(t, os.WriteFile(filepath.Join(tmpDir, "Chart.yaml"), []byte("apiVersion: v2\nname: test\nversion: 0.1.0\n"), 0o644))
+			require.NoError(t, os.WriteFile(filepath.Join(tmpDir, "values.yaml"), []byte("{}\n"), 0o644))
+			require.NoError(t, os.MkdirAll(filepath.Join(tmpDir, "templates"), 0o755))
+			require.NoError(t, os.WriteFile(filepath.Join(tmpDir, "templates", "config.yaml"), []byte("config: {}\n"), 0o644))
+			require.NoError(t, os.WriteFile(filepath.Join(tmpDir, ".helmignore"), []byte(tt.helmignore), 0o644))
+			require.NoError(t, os.Symlink("nonexistent", filepath.Join(tmpDir, "templates", "broken")))
+
+			l, err := Loader(tmpDir)
+			require.NoError(t, err)
+			_, err = l.Load()
+			if tt.expectLoadError {
+				require.Error(t, err)
+				assert.ErrorContains(t, err, "error evaluating symlink")
+			} else {
+				require.NoError(t, err)
+			}
+		})
+	}
+}
+
 func TestBomTestData(t *testing.T) {
 	testFiles := []string{"frobnitz_with_bom/.helmignore", "frobnitz_with_bom/templates/template.tpl", "frobnitz_with_bom/Chart.yaml"}
 	for _, file := range testFiles {

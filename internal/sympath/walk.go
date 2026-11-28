@@ -69,12 +69,16 @@ func symwalk(path string, info os.FileInfo, walkFn filepath.WalkFunc) error {
 	if IsSymlink(info) {
 		resolved, err := filepath.EvalSymlinks(path)
 		if err != nil {
-			return fmt.Errorf("error evaluating symlink %s: %w", path, err)
+			// Surface the error through walkFn so the caller can decide whether
+			// the symlink is excluded (for example by .helmignore) instead of
+			// failing the whole walk before those rules are evaluated.
+			return walkFn(path, info, fmt.Errorf("error evaluating symlink %s: %w", path, err))
 		}
 		// This log message is to highlight a symlink that is being used within a chart, symlinks can be used for nefarious reasons.
 		slog.Info("found symbolic link in path. Contents of linked file included and used", "path", path, "resolved", resolved)
+		originalInfo := info
 		if info, err = os.Lstat(resolved); err != nil {
-			return err
+			return walkFn(path, originalInfo, err)
 		}
 		if err := symwalk(path, info, walkFn); err != nil && !errors.Is(err, filepath.SkipDir) {
 			return err

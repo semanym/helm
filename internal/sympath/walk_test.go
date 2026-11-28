@@ -23,6 +23,7 @@ package sympath
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -138,4 +139,42 @@ func TestWalk(t *testing.T) {
 
 	// cleanup
 	assert.NoError(t, os.RemoveAll(tree.name), "removeTree")
+}
+
+func TestWalkBrokenSymlink(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("symlink tests require unix")
+	}
+	root := t.TempDir()
+	link := filepath.Join(root, "broken")
+	require.NoError(t, os.Symlink("nonexistent-target", link))
+
+	// The broken symlink error must be delivered to walkFn (which can choose
+	// to suppress it, e.g. for an ignored file) instead of aborting Walk
+	// before the callback runs.
+	var visited []string
+	err := Walk(root, func(path string, info os.FileInfo, walkErr error) error {
+		visited = append(visited, path)
+		if walkErr != nil && info != nil && info.Mode()&os.ModeSymlink != 0 {
+			return nil
+		}
+		return walkErr
+	})
+	require.NoError(t, err)
+	assert.Contains(t, visited, link)
+}
+
+func TestWalkBrokenSymlinkErrorPreserved(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("symlink tests require unix")
+	}
+	root := t.TempDir()
+	link := filepath.Join(root, "broken")
+	require.NoError(t, os.Symlink("nonexistent-target", link))
+
+	err := Walk(root, func(_ string, _ os.FileInfo, walkErr error) error {
+		return walkErr
+	})
+	require.Error(t, err)
+	assert.ErrorContains(t, err, "error evaluating symlink")
 }
